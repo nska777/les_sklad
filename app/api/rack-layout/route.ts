@@ -1,3 +1,4 @@
+import { MATERIAL_UNITS } from "@/lib/material-units";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activityLogs } from "@/db/schema";
@@ -278,34 +279,32 @@ export async function POST(request: Request) {
       const reason = clean(body.reason);
       if (!productId || !cellId || newQuantity < 0 || !reason) return Response.json({ error: "Укажите новое количество и причину корректировки" }, { status: 400 });
 
-      const [stockResult, cellResult, productResult] = await Promise.all([
-        db.execute(sql`SELECT quantity::double precision AS quantity FROM stocks WHERE product_id = ${productId} AND cell_id = ${cellId} LIMIT 1`),
-        db.execute(sql`SELECT id, code FROM cells WHERE id = ${cellId} LIMIT 1`),
-        db.execute(sql`SELECT id, name, unit FROM products WHERE id = ${productId} LIMIT 1`),
-      ]);
-      const oldQuantity = Number(rowsOf<{ quantity: number }>(stockResult)[0]?.quantity || 0);
-      const cell = rowsOf<{ id: string; code: string }>(cellResult)[0];
-      const product = rowsOf<{ id: string; name: string; unit: string }>(productResult)[0];
-      if (!cell || !product) return Response.json({ error: "Материал или ячейка не найдены" }, { status: 404 });
-      const delta = newQuantity - oldQuantity;
-      if (Math.abs(delta) < 0.000001) return Response.json({ ok: true, unchanged: true });
-
-      if (newQuantity === 0) {
-        await db.execute(sql`DELETE FROM stocks WHERE product_id = ${productId} AND cell_id = ${cellId}`);
-      } else {
-        await db.execute(sql`
-          INSERT INTO stocks (product_id, cell_id, quantity, updated_at)
-          VALUES (${productId}, ${cellId}, ${newQuantity}, CURRENT_TIMESTAMP)
-          ON CONFLICT (product_id, cell_id)
-          DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = CURRENT_TIMESTAMP
-        `);
-      }
-      await db.execute(sql`
-        INSERT INTO movements (id, type, product_id, cell_id, quantity, operator, source, comment, created_at)
-        VALUES (${crypto.randomUUID()}, 'Корректировка', ${productId}, ${cellId}, ${delta}, ${operator}, 'rack-cell', ${reason}, CURRENT_TIMESTAMP)
-      `);
-      await writeActivity({ action: "Корректировка", entityType: "Ячейка", entityId: cellId, entityName: cell.code, details: `${product.name}: ${oldQuantity} → ${newQuantity} ${product.unit}. Причина: ${reason}` });
-      return Response.json({ ok: true });
+      if (body.newQuantity === null || body.newQuantity === "" || typeof body.newQuantity !== "number") return Response.json({error:"Укажите количество"}, {status:400});
+      return await db.transaction(async tx => {
+        const product = rowsOf<{id:string; name:string; unit:string}>(await tx.execute(sql`SELECT id,name,unit FROM products WHERE id=${productId} FOR UPDATE`))[0];
+        const cell = rowsOf<{id:string;code:string}>(await tx.execute(sql`SELECT id,code FROM cells WHERE id=${cellId}`))[0];
+        if (!product || !cell) return Response.json({error:"Материал или ячейка не найдены"},{status:404});
+        const unit = clean(body.unit) || product.unit;
+        const changed = unit !== product.unit;
+        if (body.oldUnit !== undefined && clean(body.oldUnit) !== product.unit) return Response.json({error:"Единица изменилась. Обновите страницу."},{status:409});
+        if (changed) {
+          if (request.headers.get("x-warehouse-role") !== "admin") return Response.json({error:"Изменять единицу учёта может администратор"},{status:403});
+          if (!MATERIAL_UNITS.some(u => u === unit) || clean(body.oldUnit) !== product.unit) return Response.json({error:"Некорректная единица"},{status:400});
+          const other = rowsOf(await tx.execute(sql`SELECT 1 FROM stocks WHERE product_id=${productId} AND cell_id<>${cellId} AND quantity<>0 LIMIT 1`));
+          const docs = rowsOf(await tx.execute(sql`SELECT 1 FROM warehouse_document_lines l JOIN warehouse_documents d ON d.id=l.document_id WHERE l.product_id=${productId} AND d.status NOT IN ('completed','cancelled') LIMIT 1`));
+          if (other.length || docs.length) return Response.json({error:"Материал есть в других ячейках или открытых документах. Сначала согласуйте единицы по всем остаткам."},{status:409});
+        }
+        const oldQuantity = Number(rowsOf<{quantity:number}>(await tx.execute(sql`SELECT quantity::double precision AS quantity FROM stocks WHERE product_id=${productId} AND cell_id=${cellId} FOR UPDATE`))[0]?.quantity || 0);
+        const delta = newQuantity - oldQuantity;
+        if (!changed && Math.abs(delta)<0.000001) return Response.json({ok:true,unchanged:true});
+        if (changed) await tx.execute(sql`UPDATE products SET unit=${unit} WHERE id=${productId}`);
+        if (newQuantity === 0) await tx.execute(sql`DELETE FROM stocks WHERE product_id=${productId} AND cell_id=${cellId}`);
+        else await tx.execute(sql`INSERT INTO stocks(product_id,cell_id,quantity,updated_at) VALUES(${productId},${cellId},${newQuantity},CURRENT_TIMESTAMP) ON CONFLICT(product_id,cell_id) DO UPDATE SET quantity=EXCLUDED.quantity,updated_at=CURRENT_TIMESTAMP`);
+        const details = `${product.name}: ${oldQuantity} ${product.unit} → ${newQuantity} ${unit}. Причина: ${reason}`;
+        await tx.execute(sql`INSERT INTO movements(id,type,product_id,cell_id,quantity,operator,source,comment,created_at) VALUES(${crypto.randomUUID()},'Корректировка',${productId},${cellId},${delta},${operator},'rack-cell',${details},CURRENT_TIMESTAMP)`);
+        await tx.insert(activityLogs).values({id:crypto.randomUUID(),action:"Корректировка",entityType:"Ячейка",entityId:cellId,entityName:cell.code,details,operator});
+        return Response.json({ok:true});
+      });
     }
 
     if (action === "createRack") {

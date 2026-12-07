@@ -1,4 +1,4 @@
-export const MATERIAL_UNITS = ["шт.", "кг", "м", "п.м", "м²", "л", "компл.", "лист", "рулон", "упак."] as const;
+export const MATERIAL_UNITS = ["шт.", "кг", "г", "мл", "см", "мм", "м", "п.м", "м²", "л", "компл.", "лист", "рулон", "упак."] as const;
 export function secondaryUnit(unit?: string) {
   const u = (unit || "").trim().toLowerCase().replace(/\./g, "");
   if (u === "кг") return { label: "г", factor: 1000 };
