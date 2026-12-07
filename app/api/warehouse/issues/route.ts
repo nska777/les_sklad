@@ -10,6 +10,16 @@ const num = (value: unknown, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+export async function GET(request: Request) {
+  const number = clean(new URL(request.url).searchParams.get("number")).toUpperCase();
+  if (!number) return Response.json({error:"Укажите номер"},{status:400});
+  try {
+    const db = await getDb();
+    const [existing] = await db.select({id:warehouseDocuments.id}).from(warehouseDocuments).where(sql`upper(trim(${warehouseDocuments.number})) = ${number}`).limit(1);
+    return Response.json({exists:!!existing},{headers:{"Cache-Control":"no-store"}});
+  } catch {return Response.json({error:"Не удалось проверить номер"},{status:503});}
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json() as Record<string, unknown>;
@@ -19,6 +29,35 @@ export async function POST(request: Request) {
 
     const logActivity = (entry: { action: string; entityType: string; entityId: string; entityName: string; details?: string }) =>
       db.insert(activityLogs).values({ id: crypto.randomUUID(), operator, details: "", ...entry });
+
+    if (action === "createDocument") {
+      const number = clean(body.documentNumber).toUpperCase();
+      const recipient = clean(body.recipient);
+      const oneCId = clean(body.oneCId) || null;
+      const comment = clean(body.comment);
+      if (!number || !recipient || !Array.isArray(body.lines) || !body.lines.length) return Response.json({error:"Заполните документ"},{status:400});
+      const quantities = new Map<string,number>();
+      for (const row of body.lines as Array<{productId?:unknown;quantity?:unknown}>) {
+        const id = clean(row?.productId), quantity = num(row?.quantity);
+        if (!id || quantity <= 0) return Response.json({error:"Некорректная позиция"},{status:400});
+        quantities.set(id,(quantities.get(id)||0)+quantity);
+      }
+      return await db.transaction(async tx => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${number}))`);
+        const [existing] = await tx.select({id:warehouseDocuments.id}).from(warehouseDocuments).where(sql`upper(trim(${warehouseDocuments.number})) = ${number}`).limit(1);
+        if (existing) return Response.json({error:"Документ с таким номером уже существует"},{status:409});
+        for (const [id,quantity] of quantities) {
+          const [product] = await tx.select({id:products.id}).from(products).where(eq(products.id,id)).limit(1);
+          if (!product || !Number.isFinite(quantity)) return Response.json({error:"Некорректный материал или количество"},{status:400});
+        }
+        const documentId = crypto.randomUUID();
+        const inserted = await tx.insert(warehouseDocuments).values({id:documentId,number,type:"issue",status:"ready",recipient,oneCId,syncStatus:oneCId?"linked":"pending",comment,createdBy:operator}).onConflictDoNothing().returning({id:warehouseDocuments.id});
+        if (!inserted.length) return Response.json({error:"Документ с таким номером уже существует"},{status:409});
+        for (const [productId,plannedQuantity] of quantities) await tx.insert(warehouseDocumentLines).values({id:crypto.randomUUID(),documentId,productId,plannedQuantity,processedQuantity:0});
+        await tx.insert(activityLogs).values({id:crypto.randomUUID(),operator,action:"Задание на выдачу",entityType:"Документ",entityId:documentId,entityName:number,details:`Позиций: ${quantities.size} → ${recipient}`});
+        return Response.json({ok:true,documentId,qrValue:`ISSUE:${number}`},{status:201});
+      });
+    }
 
     if (action === "createOrAddLine") {
       const documentNumber = clean(body.documentNumber).toUpperCase();

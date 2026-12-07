@@ -85,6 +85,25 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
   const [transferFrom, setTransferFrom] = useState("");
 
   const [issueNumber, setIssueNumber] = useState("");
+  const [numberCheck, setNumberCheck] = useState<{number:string; state:"checking"|"free"|"duplicate"|"error"} | null>(null);
+  const normalizedNumber = issueNumber.trim().toUpperCase();
+  const localDuplicate = documents.some(d => d.number.trim().toUpperCase() === normalizedNumber && !!normalizedNumber);
+  const duplicateNumber = localDuplicate || (numberCheck?.number === normalizedNumber && numberCheck.state === "duplicate");
+  const numberVerified = numberCheck?.number === normalizedNumber && numberCheck.state === "free" && !localDuplicate;
+  useEffect(() => {
+    if (!normalizedNumber || localDuplicate) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setNumberCheck({number:normalizedNumber,state:"checking"});
+      try {
+        const response = await fetch(`/api/warehouse/issues?number=${encodeURIComponent(normalizedNumber)}`,{cache:"no-store",signal:controller.signal});
+        if (!response.ok) throw Error();
+        const result = await response.json() as {exists:boolean};
+        if (!controller.signal.aborted) setNumberCheck({number:normalizedNumber,state:result.exists?"duplicate":"free"});
+      } catch {if (!controller.signal.aborted) setNumberCheck({number:normalizedNumber,state:"error"});}
+    },350);
+    return () => {window.clearTimeout(timer);controller.abort();};
+  },[normalizedNumber,localDuplicate]);
   const [issueRecipient, setIssueRecipient] = useState("");
   const [issueOneCId, setIssueOneCId] = useState("");
   const [issueComment, setIssueComment] = useState("");
@@ -189,27 +208,16 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
 
   const createIssueDocument = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (duplicateNumber) return toast.error("Документ с таким номером уже существует");
+    if (!numberVerified) return toast.error("Дождитесь проверки номера документа");
     const rows = issueDraftLines.filter((line) => line.productId && Number(line.quantity) > 0);
     if (!issueNumber.trim() || !issueRecipient.trim() || !rows.length) {
       return toast.error("Укажите номер документа, получателя и хотя бы одну позицию");
     }
     setSaving(true);
     try {
-      let documentId = "";
-      for (const [index, row] of rows.entries()) {
-        const result = await postIssue({
-          action: "createOrAddLine",
-          documentNumber: issueNumber,
-          recipient: issueRecipient,
-          oneCId: issueOneCId,
-          comment: issueComment,
-          productId: row.productId,
-          quantity: Number(row.quantity),
-          operator,
-        }, index === rows.length - 1);
-        documentId = result.documentId || documentId;
-        setIssueDraftLines((current) => current.filter((line) => line.id !== row.id));
-      }
+      const result = await postIssue({action:"createDocument",documentNumber:issueNumber,recipient:issueRecipient,oneCId:issueOneCId,comment:issueComment,operator,lines:rows.map(row=>({productId:row.productId,quantity:Number(row.quantity)}))});
+      const documentId = result.documentId || "";
       setIssueNumber("");
       setIssueRecipient("");
       setIssueOneCId("");
@@ -411,7 +419,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
         <form onSubmit={createIssueDocument} className="panel min-w-0 p-4 sm:p-6">
           <div className="panel-title"><div><span>Матбухгалтер</span><h2>Сформировать документ</h2></div><FileText /></div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 2xl:grid-cols-1">
-            <div><Label>Номер документа *</Label><Input value={issueNumber} onChange={(e) => setIssueNumber(e.target.value)} required placeholder="ТП-223445123" /></div>
+            <div><Label>Номер документа *</Label><Input value={issueNumber} onChange={(e) => {setIssueNumber(e.target.value);setNumberCheck(null);}} required placeholder="ТП-223445123" aria-invalid={duplicateNumber} className={duplicateNumber ? "!border-red-500 !ring-red-200" : ""} />{duplicateNumber ? <p role="alert" className="mt-1 text-sm font-semibold text-red-600">Документ с таким номером уже существует. Введите другой номер.</p> : normalizedNumber && <p className={`mt-1 text-xs ${numberVerified ? "text-emerald-600" : "text-slate-500"}`}>{numberVerified ? "Номер свободен" : numberCheck?.number === normalizedNumber && numberCheck.state === "error" ? "Не удалось проверить номер. Измените ввод и повторите проверку." : "Проверяем номер…"}</p>}</div>
             <div><Label>Получатель / цех *</Label><Input value={issueRecipient} onChange={(e) => setIssueRecipient(e.target.value)} required placeholder="Петров / лакокраска" /></div>
             <div><Label>ID документа 1С</Label><Input value={issueOneCId} onChange={(e) => setIssueOneCId(e.target.value)} placeholder="Необязательно" /></div>
             <div><Label>Комментарий</Label><Input value={issueComment} onChange={(e) => setIssueComment(e.target.value)} placeholder="Заказ, участок, примечание" /></div>
@@ -427,7 +435,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
               </div>
             </div>)}
           </div>
-          <Button disabled={saving || !products.length} className="mt-5 h-12 w-full bg-[#173f2b] text-white">{saving ? <Loader2 className="animate-spin" /> : <ClipboardList />} Создать документ и общий QR</Button>
+          <Button disabled={saving || !products.length || !numberVerified} className="mt-5 h-12 w-full bg-[#173f2b] text-white">{saving ? <Loader2 className="animate-spin" /> : <ClipboardList />} Создать документ и общий QR</Button>
         </form>
 
         <section className="panel min-w-0 p-4 sm:p-6">
