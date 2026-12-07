@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MATERIAL_UNITS } from "@/lib/material-units";
+import { MaterialQuantity } from "@/components/material-quantity";
 import { Label } from "@/components/ui/label";
 
 type Rack = { id: string; name: string; code: string };
@@ -51,6 +53,7 @@ export function MaterialsAddAction() {
   const [user, setUser] = useState<User | null>(null);
   const [name, setName] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [unit, setUnit] = useState("шт.");
   const [rackId, setRackId] = useState("");
   const [side, setSide] = useState<"front" | "back">("front");
   const [shelf, setShelf] = useState("");
@@ -143,6 +146,7 @@ export function MaterialsAddAction() {
 
   const openManual = () => {
     setName("");
+    setUnit("шт.");
     setQuantity("");
     setRackId("");
     setSide("front");
@@ -166,7 +170,7 @@ export function MaterialsAddAction() {
           name: name.trim(),
           quantity: amount,
           cellId,
-          unit: "шт.",
+          unit,
           category: "Фурнитура",
           operator: user?.name || "Кладовщик",
         }),
@@ -217,7 +221,7 @@ export function MaterialsAddAction() {
           {loading ? <div className="flex min-h-48 items-center justify-center"><Loader2 className="animate-spin" /></div> : <div className="mt-3 space-y-5">
             <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
               <div><Label>Название материала *</Label><Input className="mt-2" value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: Ручка мебельная 128 мм" autoFocus /></div>
-              <div><Label>Количество *</Label><Input className="mt-2" type="number" min="0.001" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="0" /></div>
+              <div><Label>Единица *</Label><select className="mt-2 h-10 w-full rounded border px-2" value={unit} onChange={e => {setUnit(e.target.value); setQuantity("");}}>{MATERIAL_UNITS.map(u => <option key={u}>{u}</option>)}</select></div><div><Label>Количество *</Label><MaterialQuantity unit={unit} value={quantity} onChange={setQuantity}/></div>
             </div>
 
             <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">

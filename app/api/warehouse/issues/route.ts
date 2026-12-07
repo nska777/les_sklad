@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activityLogs, cells, movements, products, stocks, warehouseDocumentLines, warehouseDocuments } from "@/db/schema";
 
@@ -41,25 +41,6 @@ export async function POST(request: Request) {
       }
       if (existingDocument?.status === "completed") {
         return Response.json({ error: "Документ уже полностью выдан и закрыт" }, { status: 409 });
-      }
-
-      const [availableRows, reservationRows] = await Promise.all([
-        db.select({ quantity: stocks.quantity }).from(stocks).where(eq(stocks.productId, productId)),
-        db.select({ planned: warehouseDocumentLines.plannedQuantity, processed: warehouseDocumentLines.processedQuantity, documentId: warehouseDocumentLines.documentId })
-          .from(warehouseDocumentLines)
-          .innerJoin(warehouseDocuments, eq(warehouseDocumentLines.documentId, warehouseDocuments.id))
-          .where(and(eq(warehouseDocumentLines.productId, productId), eq(warehouseDocuments.type, "issue"), ne(warehouseDocuments.status, "completed"))),
-      ]);
-      const available = availableRows.reduce((sum, row) => sum + row.quantity, 0);
-      const reserved = reservationRows
-        .filter((row) => row.documentId !== existingDocument?.id)
-        .reduce((sum, row) => sum + row.planned - row.processed, 0);
-      const existingSameDocument = existingDocument
-        ? reservationRows.filter((row) => row.documentId === existingDocument.id).reduce((sum, row) => sum + row.planned - row.processed, 0)
-        : 0;
-      const free = available - reserved - existingSameDocument;
-      if (free < plannedQuantity) {
-        return Response.json({ error: `Недостаточно свободного материала. Доступно ${Math.max(0, free)} ${product.unit}` }, { status: 409 });
       }
 
       const documentId = existingDocument?.id || crypto.randomUUID();

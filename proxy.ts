@@ -8,6 +8,13 @@ export async function proxy(request: NextRequest) {
   const session = await verifySessionToken(token);
   const pathname = request.nextUrl.pathname;
 
+  // РЛ Производство: отдельная авторизация через Bearer-токен.
+  // Разрешаем проход только к точному адресу API.
+  // Сам API проверяет токен и не поддерживает изменение остатков.
+  if (pathname === "/api/integrations/production/stock") {
+    return NextResponse.next();
+  }
+
   // Внешняя интеграция 1С использует собственную Bearer Token авторизацию.
   // Для этих endpoint'ов браузерная warehouse_session не требуется.
   if (pathname.startsWith("/api/integration/1c/")) {

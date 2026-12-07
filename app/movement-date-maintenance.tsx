@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
-
+/**
+ * Обслуживание дат складских движений не должно запускаться
+ * автоматически при открытии страниц приложения.
+ *
+ * Миграция PostgreSQL выполняется отдельно администратором.
+ */
 export function MovementDateMaintenance() {
-  useEffect(() => {
-    void fetch("/api/maintenance/movement-dates", { method: "POST" }).catch(() => undefined);
-  }, []);
-
   return null;
 }

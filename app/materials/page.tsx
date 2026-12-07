@@ -6,6 +6,8 @@ import { AlertTriangle, ArrowLeft, ArrowRightLeft, Boxes, Layers3, Loader2, MapP
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MATERIAL_UNITS } from "@/lib/material-units";
+import { MaterialQuantity } from "@/components/material-quantity";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -36,6 +38,9 @@ export default function MaterialsPage() {
   const [amount, setAmount] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
   const [resetConfirmation, setResetConfirmation] = useState("");
+  const [unitTarget, setUnitTarget] = useState<Product | null>(null);
+  const [newUnit, setNewUnit] = useState("");
+  const [unitConfirmed, setUnitConfirmed] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
 
@@ -188,6 +193,7 @@ export default function MaterialsPage() {
             return <article key={product.id} className="grid gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(230px,1.1fr)_minmax(220px,280px)_140px_minmax(340px,1.8fr)] xl:items-start">
               <div className="min-w-0">
                 <div className="flex items-start gap-3"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Boxes size={20} /></div><div className="min-w-0"><div className="break-words font-bold">{product.name}</div><div className="mt-1 text-xs text-slate-500">RL-код</div><div className="mt-0.5 font-mono text-sm font-semibold text-slate-700">{product.sku}</div></div></div>
+                {user?.role === "admin" && <Button size="sm" variant="outline" className="mt-3 mr-2" onClick={() => {setUnitTarget(product); setNewUnit(product.unit); setUnitConfirmed(false);}}>Единица: {product.unit}</Button>}
                 {user?.role === "admin" && <Button size="sm" variant="outline" className="mt-3 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => { setDeleteTarget(product); setDeleteConfirmation(""); }}><Trash2 size={15} /> Удалить материал</Button>}
               </div>
               <ProductBarcode value={barcodeValue} compact className="w-full" />
@@ -205,6 +211,7 @@ export default function MaterialsPage() {
       </section>
     </div>
 
+    <Dialog open={!!unitTarget} onOpenChange={open => !open && setUnitTarget(null)}><DialogContent><DialogHeader><DialogTitle>Исправить единицу измерения</DialogTitle><DialogDescription>{unitTarget?.name}. Числа остатков, накладных и движений не пересчитываются. История будет отображаться с новой единицей. Используйте только если все количества уже записаны в новой единице.</DialogDescription></DialogHeader><select className="h-10 rounded border px-2" value={newUnit} onChange={e => {setNewUnit(e.target.value); setUnitConfirmed(false);}}>{MATERIAL_UNITS.map(u => <option key={u}>{u}</option>)}</select><label className="flex gap-2 text-sm"><input type="checkbox" checked={unitConfirmed} onChange={e => setUnitConfirmed(e.target.checked)}/>Подтверждаю фактическую единицу всех существующих количеств, включая историю и упаковку.</label><DialogFooter><Button disabled={saving || !unitConfirmed || newUnit === unitTarget?.unit} onClick={async () => {if (!unitTarget) return; setSaving(true); try {const response = await fetch("/api/materials/unit", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({productId:unitTarget.id, oldUnit:unitTarget.unit, unit:newUnit, confirmed:true})}); const result = await response.json() as { ok?: boolean; error?: string; success?: boolean };; if (!response.ok) throw new Error(result.error); setUnitTarget(null); await load(); toast.success("Единица исправлена");} catch(e) {toast.error(e instanceof Error ? e.message : "Ошибка");} finally {setSaving(false);}}}>Сохранить</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={!!move} onOpenChange={(open) => !open && setMove(null)}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         {move && <><DialogHeader><DialogTitle>Переместить материал</DialogTitle><DialogDescription>{move.product.name} · доступно в исходной ячейке {qty(move.max)} {move.product.unit}. Выберите новое место по физической архитектуре.</DialogDescription></DialogHeader>
@@ -212,7 +219,7 @@ export default function MaterialsPage() {
           <div><Label>Стеллаж</Label><NativeSelect value={rackId} onChange={(event) => setRackId(event.target.value)} className="mt-2 w-full"><NativeSelectOption value="">Выберите стеллаж</NativeSelectOption>{data.racks.map((rack) => <NativeSelectOption key={rack.id} value={rack.id}>{rack.code} · {rack.name}</NativeSelectOption>)}</NativeSelect></div>
           <div className="grid gap-4 sm:grid-cols-2"><div><Label>Сторона</Label><NativeSelect value={side} onChange={(event) => setSide(event.target.value as "front" | "back")} className="mt-2 w-full"><NativeSelectOption value="front">Лицевая</NativeSelectOption>{hasBack && <NativeSelectOption value="back">Задняя</NativeSelectOption>}</NativeSelect></div><div><Label>Полка</Label><NativeSelect value={shelf} onChange={(event) => { setShelf(event.target.value); setCellId(""); }} className="mt-2 w-full"><NativeSelectOption value="">Выберите полку</NativeSelectOption>{shelves.map((number) => <NativeSelectOption key={number} value={String(number)}>Полка {number}</NativeSelectOption>)}</NativeSelect></div></div>
           <div><Label>Новая ячейка</Label><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{destinationCells.filter((cell) => cell.id !== move.fromCellId).map((cell) => <button type="button" key={cell.id} onClick={() => setCellId(cell.id)} className={`rounded-xl border px-3 py-3 text-left transition ${cellId === cell.id ? "border-blue-500 bg-blue-600 text-white shadow" : "border-black/10 bg-white hover:border-blue-300 hover:bg-blue-50"}`}><div className="text-xs opacity-70">Место {String.fromCharCode(65 + cell.columnIndex)}</div><b className="font-mono">{cell.code}</b></button>)}</div></div>
-          <div><Label>Количество</Label><Input className="mt-2" type="number" min="0.001" max={move.max} step="any" value={amount} onChange={(event) => setAmount(event.target.value)} /></div>
+          <div><Label>Количество</Label><MaterialQuantity unit={move.product.unit} max={move.max} value={amount} onChange={setAmount}/></div>
         </div>
         <DialogFooter className="mt-6"><Button variant="outline" onClick={() => setMove(null)}>Отмена</Button><Button disabled={saving || !cellId || Number(amount) <= 0 || Number(amount) > move.max} onClick={() => void saveMove()}>{saving ? <Loader2 className="animate-spin" /> : <ArrowRightLeft />} Переместить</Button></DialogFooter></>}
       </DialogContent>

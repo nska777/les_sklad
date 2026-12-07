@@ -21,6 +21,7 @@ import { MobileBarcodeScanner } from "@/components/mobile-barcode-scanner";
 import { ProductBarcode } from "@/components/product-barcode";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MaterialQuantity } from "@/components/material-quantity";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -78,6 +79,9 @@ const newDraftLine = (): IssueLineDraft => ({ id: createClientId(), productId: "
 export function WarehouseWorkflows({ products, cells, stocks, documents, operator, setOperator, reload }: Props) {
   const [saving, setSaving] = useState(false);
   const [transferProduct, setTransferProduct] = useState("");
+  const [receiptProduct, setReceiptProduct] = useState("");
+  const [receiptQuantity, setReceiptQuantity] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("");
   const [transferFrom, setTransferFrom] = useState("");
 
   const [issueNumber, setIssueNumber] = useState("");
@@ -176,6 +180,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
         operator,
       });
       event.currentTarget.reset();
+      setReceiptProduct(""); setReceiptQuantity("");
       toast.success("Товар принят и размещён");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Ошибка приёмки");
@@ -203,6 +208,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
           operator,
         }, index === rows.length - 1);
         documentId = result.documentId || documentId;
+        setIssueDraftLines((current) => current.filter((line) => line.id !== row.id));
       }
       setIssueNumber("");
       setIssueRecipient("");
@@ -215,7 +221,16 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
         resetIssueVerification();
         setIssueWizardOpen(true);
       }
+      const requested = new Map<string, number>();
+      for (const row of rows) requested.set(row.productId, (requested.get(row.productId) || 0) + Number(row.quantity));
+      const shortages = [...requested].flatMap(([id, amount]) => {
+        const product = products.find((p) => p.id === id);
+        const available = stocks.filter((s) => s.productId === id && s.quantity > 0 && cells.some((c) => c.id === s.cellId && !c.blocked)).reduce((sum, s) => sum + s.quantity, 0);
+        const missing = amount - available;
+        return missing > 0.000001 ? [`${product?.name || id}: не хватает ${qty(missing)} ${product?.unit || ""}`] : [];
+      });
       toast.success("Документ выдачи создан", { description: `Позиций: ${rows.length}` });
+      if (shortages.length) toast.warning("Недостаточно материалов", { description: shortages.join("; "), duration: 12000 });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Не удалось создать документ");
       await reload();
@@ -337,6 +352,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
       event.currentTarget.reset();
       setTransferProduct("");
       setTransferFrom("");
+      setTransferQuantity("");
       toast.success("Материал перемещён", { description: "Остатки обеих ячеек обновлены" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Ошибка перемещения");
@@ -352,8 +368,8 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
           <div className="form-grid">
             <div><Label>Номер накладной *</Label><Input name="documentNumber" required placeholder="ПР-000145" /></div>
             <div><Label>Поставщик</Label><Input name="supplier" placeholder="Название поставщика" /></div>
-            <div className="sm:col-span-2"><Label>Материал *</Label><NativeSelect name="productId" required className="w-full"><NativeSelectOption value="">Выберите материал</NativeSelectOption>{products.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name} · {p.sku}</NativeSelectOption>)}</NativeSelect></div>
-            <div><Label>Фактическое количество *</Label><Input name="quantity" type="number" min="0.001" step="any" required placeholder="500" /></div>
+            <div className="sm:col-span-2"><Label>Материал *</Label><NativeSelect name="productId" value={receiptProduct} onChange={e => {setReceiptProduct(e.target.value); setReceiptQuantity("");}} required className="w-full"><NativeSelectOption value="">Выберите материал</NativeSelectOption>{products.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name} · {p.sku}</NativeSelectOption>)}</NativeSelect></div>
+            <div><Label>Фактическое количество *</Label><MaterialQuantity name="quantity" required unit={products.find(p => p.id === receiptProduct)?.unit} value={receiptQuantity} onChange={setReceiptQuantity}/></div>
             <div><Label>Ячейка *</Label><NativeSelect name="cellId" required className="w-full"><NativeSelectOption value="">Выберите ячейку</NativeSelectOption>{cells.filter((c) => !c.blocked).map((c) => <NativeSelectOption key={c.id} value={c.id}>{c.code}</NativeSelectOption>)}</NativeSelect></div>
             <div><Label>ID документа 1С</Label><Input name="oneCId" placeholder="Необязательно" /></div>
             <div><Label>Кладовщик</Label><Input value={operator} onChange={(e) => setOperator(e.target.value)} /></div>
@@ -371,10 +387,10 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
         <form onSubmit={transfer} className="panel p-4 sm:p-6 lg:p-7">
           <div className="panel-title"><div><span>Внутреннее перемещение</span><h2>Откуда и куда перенести</h2></div><ArrowRightLeft /></div>
           <div className="form-grid mt-6">
-            <div className="sm:col-span-2"><Label>Материал *</Label><NativeSelect value={transferProduct} onChange={(event) => { setTransferProduct(event.target.value); setTransferFrom(""); }} required className="w-full"><NativeSelectOption value="">Выберите материал с остатком</NativeSelectOption>{products.filter((product) => (totals.get(product.id) || 0) > 0).map((product) => <NativeSelectOption key={product.id} value={product.id}>{product.name} · всего {qty(totals.get(product.id) || 0)} {product.unit}</NativeSelectOption>)}</NativeSelect></div>
+            <div className="sm:col-span-2"><Label>Материал *</Label><NativeSelect value={transferProduct} onChange={(event) => { setTransferProduct(event.target.value); setTransferFrom(""); setTransferQuantity(""); }} required className="w-full"><NativeSelectOption value="">Выберите материал с остатком</NativeSelectOption>{products.filter((product) => (totals.get(product.id) || 0) > 0).map((product) => <NativeSelectOption key={product.id} value={product.id}>{product.name} · всего {qty(totals.get(product.id) || 0)} {product.unit}</NativeSelectOption>)}</NativeSelect></div>
             <div><Label>Из ячейки *</Label><NativeSelect value={transferFrom} onChange={(event) => setTransferFrom(event.target.value)} required className="w-full"><NativeSelectOption value="">Где материал лежит сейчас</NativeSelectOption>{transferLocations.map((stock) => <NativeSelectOption key={stock.cellId} value={stock.cellId}>{cells.find((cell) => cell.id === stock.cellId)?.code} · доступно {qty(stock.quantity)}</NativeSelectOption>)}</NativeSelect></div>
             <div><Label>В ячейку *</Label><NativeSelect name="toCellId" required className="w-full"><NativeSelectOption value="">Новое место хранения</NativeSelectOption>{cells.filter((cell) => !cell.blocked && cell.id !== transferFrom).map((cell) => <NativeSelectOption key={cell.id} value={cell.id}>{cell.code}</NativeSelectOption>)}</NativeSelect></div>
-            <div><Label>Количество *</Label><Input name="quantity" type="number" min="0.001" step="any" required placeholder="Например, 25" /></div>
+            <div><Label>Количество *</Label><MaterialQuantity name="quantity" required unit={products.find(p => p.id === transferProduct)?.unit} value={transferQuantity} onChange={setTransferQuantity}/></div>
             <div><Label>Кладовщик</Label><Input value={operator} onChange={(event) => setOperator(event.target.value)} /></div>
             <div className="sm:col-span-2"><Label>Комментарий</Label><Input name="comment" placeholder="Причина перемещения — необязательно" /></div>
           </div>
@@ -406,8 +422,8 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
             {issueDraftLines.map((line, index) => <div key={line.id} className="rounded-2xl border border-black/10 bg-white/70 p-3">
               <div className="mb-2 flex items-center justify-between"><b className="text-sm">Позиция {index + 1}</b>{issueDraftLines.length > 1 && <button type="button" className="rounded-lg p-1.5 text-red-600 hover:bg-red-50" onClick={() => setIssueDraftLines((rows) => rows.filter((row) => row.id !== line.id))}><Trash2 size={16} /></button>}</div>
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_110px] 2xl:grid-cols-1">
-                <NativeSelect value={line.productId} onChange={(e) => setIssueDraftLines((rows) => rows.map((row) => row.id === line.id ? { ...row, productId: e.target.value } : row))} className="w-full"><NativeSelectOption value="">Выберите материал</NativeSelectOption>{products.map((product) => <NativeSelectOption key={product.id} value={product.id}>{product.name} · остаток {qty(totals.get(product.id) || 0)} {product.unit}</NativeSelectOption>)}</NativeSelect>
-                <Input value={line.quantity} onChange={(e) => setIssueDraftLines((rows) => rows.map((row) => row.id === line.id ? { ...row, quantity: e.target.value } : row))} type="number" min="0.001" step="any" placeholder="Кол-во" />
+                <NativeSelect value={line.productId} onChange={(e) => setIssueDraftLines((rows) => rows.map((row) => row.id === line.id ? { ...row, productId: e.target.value, quantity: "" } : row))} className="w-full"><NativeSelectOption value="">Выберите материал</NativeSelectOption>{products.map((product) => <NativeSelectOption key={product.id} value={product.id}>{product.name} · остаток {qty(totals.get(product.id) || 0)} {product.unit}</NativeSelectOption>)}</NativeSelect>
+                <MaterialQuantity unit={products.find(p => p.id === line.productId)?.unit} value={line.quantity} onChange={value => setIssueDraftLines(rows => rows.map(row => row.id === line.id ? {...row, quantity: value} : row))}/>
               </div>
             </div>)}
           </div>
@@ -435,11 +451,14 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
                   const product = products.find((item) => item.id === row.productId);
                   const done = row.processedQuantity >= row.plannedQuantity - 0.000001;
                   const rowLocations = stocks.filter((stock) => stock.productId === row.productId && stock.quantity > 0);
-                  return <button key={row.lineId} type="button" disabled={done} onClick={() => chooseLine(row.lineId)} className={`grid w-full min-w-0 gap-3 rounded-2xl border p-3 text-left transition sm:grid-cols-[38px_minmax(0,1fr)_150px_auto] sm:items-center ${done ? "border-emerald-200 bg-emerald-50 opacity-80" : activeLine?.lineId === row.lineId ? "border-blue-400 bg-blue-50 shadow-sm" : "border-black/10 bg-white hover:border-blue-200"}`}>
+                  const available = rowLocations.filter((stock) => cells.some((cell) => cell.id === stock.cellId && !cell.blocked)).reduce((sum, stock) => sum + stock.quantity, 0);
+                  const shortage = Math.max(0, row.plannedQuantity - row.processedQuantity - available);
+                  const missing = !done && shortage > 0.000001;
+                  return <button key={row.lineId} type="button" disabled={done} onClick={() => chooseLine(row.lineId)} className={`grid w-full min-w-0 gap-3 rounded-2xl border p-3 text-left transition sm:grid-cols-[38px_minmax(0,1fr)_150px_auto] sm:items-center ${done ? "border-emerald-200 bg-emerald-50 opacity-80" : missing ? "border-red-400 bg-red-50" : activeLine?.lineId === row.lineId ? "border-blue-400 bg-blue-50 shadow-sm" : "border-black/10 bg-white hover:border-blue-200"}`}>
                     <div className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold ${done ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-700"}`}>{done ? <CheckCircle2 size={18} /> : index + 1}</div>
-                    <div className="min-w-0"><div className="break-words font-bold">{row.productName}</div><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span className="font-mono">{product?.sku || row.productSku}</span><span>Нужно: {qty(row.plannedQuantity)} {row.productUnit}</span><span>Выдано: {qty(row.processedQuantity)}</span></div><div className="mt-1 text-xs text-slate-500">Где лежит: {rowLocations.map((stock) => `${cells.find((cell) => cell.id === stock.cellId)?.code} — ${qty(stock.quantity)}`).join(", ") || "остаток не найден"}</div></div>
+                    <div className="min-w-0"><div className="break-words font-bold">{row.productName}</div><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span className="font-mono">{product?.sku || row.productSku}</span><span>Нужно: {qty(row.plannedQuantity)} {row.productUnit}</span><span>Выдано: {qty(row.processedQuantity)}</span></div><div className="mt-1 text-xs text-slate-500">Где лежит: {rowLocations.map((stock) => `${cells.find((cell) => cell.id === stock.cellId)?.code} — ${qty(stock.quantity)}`).join(", ") || "остаток не найден"}</div>{missing && <div className="mt-2 text-xs font-bold text-red-700">Доступно: {qty(available)} {row.productUnit} · Не хватает: {qty(shortage)} {row.productUnit}</div>}</div>
                     <div className="hidden overflow-hidden sm:block">{product && <ProductBarcode value={product.barcode || product.sku} name={product.name} compact className="w-full" />}</div>
-                    <div className={`rounded-full px-2.5 py-1 text-xs font-bold ${done ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-700"}`}>{done ? "Выдано" : `Осталось ${qty(row.plannedQuantity - row.processedQuantity)}`}</div>
+                    <div className={`rounded-full px-2.5 py-1 text-xs font-bold ${done ? "bg-emerald-100 text-emerald-700" : missing ? "bg-red-100 text-red-700" : "bg-orange-100 text-orange-700"}`}>{done ? "Выдано" : missing ? `Не хватает ${qty(shortage)} ${row.productUnit}` : `Осталось ${qty(row.plannedQuantity - row.processedQuantity)}`}</div>
                   </button>;
                 })}
               </div>
@@ -512,7 +531,7 @@ export function WarehouseWorkflows({ products, cells, stocks, documents, operato
             </IssueStep>
 
             <IssueStep number={4} title="Подтвердите количество" description={issueQuantityValid ? "Количество проверено" : "После подтверждения ячейки система подставит доступное количество"} done={issueQuantityValid} active={!!issueCell && !issueQuantityValid} disabled={!issueCell}>
-              {issueCell && <div className="grid gap-3 sm:grid-cols-2"><div><Label>Фактически выдаётся</Label><Input className="mt-2" value={issueQuantity} onChange={(e) => setIssueQuantity(e.target.value)} type="number" min="0.001" max={Math.min(remainingLine, selectedLocation?.quantity || remainingLine)} step="any" /></div><div><Label>Кладовщик</Label><Input className="mt-2" value={operator} onChange={(e) => setOperator(e.target.value)} /></div></div>}
+              {issueCell && <div className="grid gap-3 sm:grid-cols-2"><div><Label>Фактически выдаётся</Label><MaterialQuantity unit={activeLine?.productUnit} value={issueQuantity} onChange={setIssueQuantity} max={Math.min(remainingLine, selectedLocation?.quantity || remainingLine)}/></div><div><Label>Кладовщик</Label><Input className="mt-2" value={operator} onChange={(e) => setOperator(e.target.value)} /></div></div>}
             </IssueStep>
 
             <div className={`overflow-hidden rounded-2xl border p-4 transition-all duration-500 ${issueReady ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-slate-50"}`}>

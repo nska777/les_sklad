@@ -11,15 +11,15 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 type Role = "admin" | "manager" | "storekeeper" | "viewer";
-type WarehouseCode = "hardware" | "paint" | "ldsp";
+type WarehouseCode = "hardware" | "paint" | "ldsp" | "semi";
 type User = { id: string; username: string; name: string; role: Role; warehouseCode: string; warehouses: WarehouseCode[]; active: boolean; createdAt: string };
 type Me = { username: string; name: string; role: Role; warehouse?: WarehouseCode; warehouses?: WarehouseCode[] };
 type Permissions = { canCreateUsers: boolean; accessOnly: boolean; protectedUsernames: string[] };
 
 const roleLabel: Record<Role, string> = { admin: "Администратор", manager: "Заведующий складом", storekeeper: "Кладовщик", viewer: "Только просмотр" };
-const warehouseLabel: Record<WarehouseCode, string> = { hardware: "Склад фурнитуры", paint: "Склад краски", ldsp: "Склад ЛДСП" };
-const warehouseIcon = { hardware: Boxes, paint: PaintBucket, ldsp: Layers3 } as const;
-const warehouseCodes: WarehouseCode[] = ["hardware", "paint", "ldsp"];
+const warehouseLabel: Record<WarehouseCode, string> = { hardware: "Склад фурнитуры", paint: "Склад краски", ldsp: "Склад ЛДСП", semi: "Склад полуфабрикатов" };
+const warehouseIcon = { hardware: Boxes, paint: PaintBucket, ldsp: Layers3, semi: Boxes } as const;
+const warehouseCodes: WarehouseCode[] = ["hardware", "paint", "ldsp", "semi"];
 
 function selectedWarehouses(form: FormData): WarehouseCode[] {
   return warehouseCodes.filter((code) => form.get(`warehouse_${code}`) === "on");
@@ -31,7 +31,7 @@ function WarehouseChecks({ defaults = ["hardware"], disabled = false }: { defaul
       const Icon = warehouseIcon[code];
       return <label key={code} className={`flex items-center gap-2 rounded-xl border bg-white p-3 text-sm font-semibold ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
         <input type="checkbox" name={`warehouse_${code}`} defaultChecked={defaults.includes(code)} disabled={disabled} />
-        <Icon size={16} className="text-orange-500" /> {warehouseLabel[code].replace("Склад ", "")}
+        <Icon size={16} className="text-orange-500" /> {(warehouseLabel[code] ?? code).replace("Склад ", "")}
       </label>;
     })}
   </div>;
@@ -112,7 +112,7 @@ export default function UsersSettingsPage() {
 
       <section className="panel overflow-hidden">
         <div className="flex items-center justify-between border-b border-black/10 p-4"><div className="flex items-center gap-2 font-bold"><Users size={19} /> Сотрудники</div><span className="text-sm text-slate-500">{users.length}</span></div>
-        {loading ? <div className="flex min-h-72 items-center justify-center"><Loader2 className="animate-spin" /></div> : <div className="divide-y divide-black/10">{users.map((user) => <div key={user.id} className="grid gap-3 p-4 lg:grid-cols-[1fr_180px_1fr_100px_auto] lg:items-center"><div><div className="font-bold">{user.name}</div><div className="mt-1 font-mono text-xs text-slate-500">{user.username}</div></div><div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold">{roleLabel[user.role]}</span></div><div className="flex flex-wrap gap-1.5">{user.warehouses.map((code) => <span key={code} className="rounded-full border bg-white px-2.5 py-1 text-xs font-semibold">{warehouseLabel[code].replace("Склад ", "")}</span>)}</div><div className={`text-sm font-semibold ${user.active ? "text-emerald-700" : "text-red-600"}`}>{user.active ? "Активен" : "Отключён"}</div>{canEditAccess(user) ? <Button variant="outline" size="sm" onClick={() => setEditing(user)}>{permissions.accessOnly ? "Доступы" : "Изменить"}</Button> : <span className="text-right text-xs font-semibold text-slate-400">Защищено</span>}</div>)}</div>}
+        {loading ? <div className="flex min-h-72 items-center justify-center"><Loader2 className="animate-spin" /></div> : <div className="divide-y divide-black/10">{users.map((user) => <div key={user.id} className="grid gap-3 p-4 lg:grid-cols-[1fr_180px_1fr_100px_auto] lg:items-center"><div><div className="font-bold">{user.name}</div><div className="mt-1 font-mono text-xs text-slate-500">{user.username}</div></div><div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold">{roleLabel[user.role]}</span></div><div className="flex flex-wrap gap-1.5">{user.warehouses.map((code) => <span key={code} className="rounded-full border bg-white px-2.5 py-1 text-xs font-semibold">{(warehouseLabel[code] ?? code).replace("Склад ", "")}</span>)}</div><div className={`text-sm font-semibold ${user.active ? "text-emerald-700" : "text-red-600"}`}>{user.active ? "Активен" : "Отключён"}</div>{canEditAccess(user) ? <Button variant="outline" size="sm" onClick={() => setEditing(user)}>{permissions.accessOnly ? "Доступы" : "Изменить"}</Button> : <span className="text-right text-xs font-semibold text-slate-400">Защищено</span>}</div>)}</div>}
       </section>
     </div>
 

@@ -70,7 +70,7 @@ export async function GET() {
         .from(warehouseDocuments)
         .innerJoin(warehouseDocumentLines, eq(warehouseDocumentLines.documentId, warehouseDocuments.id))
         .innerJoin(products, eq(warehouseDocumentLines.productId, products.id))
-        .orderBy(desc(warehouseDocuments.createdAt)).limit(200),
+        .orderBy(desc(warehouseDocuments.createdAt)),
     ]);
     const rackById = new Map(rackRows.map((rack) => [rack.id, rack]));
     const activeRackIds = new Set(rackRows.map((rack) => rack.id));

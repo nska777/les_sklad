@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { MaterialQuantity } from "@/components/material-quantity";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -322,7 +323,7 @@ export default function Home() {
                   <div>
                     <Label htmlFor="qty">Фактическое количество</Label>
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
-                      <Input id="qty" type="number" min="0.001" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-12 text-lg font-semibold" />
+                      <MaterialQuantity unit={pickedProduct?.unit} value={quantity} onChange={setQuantity}/>
                       <Button type="button" variant="outline" className="h-12" onClick={() => setQuantity(String(Number(quantity || 0) + 1))}>+1</Button>
                       <Button type="button" variant="outline" className="h-12" disabled={!pickedProduct} onClick={() => setQuantity(String(Number(quantity || 0) + (pickedProduct?.packQty || 1)))}>+ упаковка</Button>
                     </div>
