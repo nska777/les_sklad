@@ -51,7 +51,7 @@ export async function POST(request: Request) {
           if (!product || !Number.isFinite(quantity)) return Response.json({error:"Некорректный материал или количество"},{status:400});
         }
         const documentId = crypto.randomUUID();
-        const inserted = await tx.insert(warehouseDocuments).values({id:documentId,number,type:"issue",status:"ready",recipient,oneCId,syncStatus:oneCId?"linked":"pending",comment,createdBy:operator}).onConflictDoNothing().returning({id:warehouseDocuments.id});
+        const inserted = await tx.insert(warehouseDocuments).values({id:documentId,number,type:"issue",status:"ready",recipient,oneCId,syncStatus:oneCId?"linked":"pending",comment,createdBy:operator}).onConflictDoNothing().returning();
         if (!inserted.length) return Response.json({error:"Документ с таким номером уже существует"},{status:409});
         for (const [productId,plannedQuantity] of quantities) await tx.insert(warehouseDocumentLines).values({id:crypto.randomUUID(),documentId,productId,plannedQuantity,processedQuantity:0});
         await tx.insert(activityLogs).values({id:crypto.randomUUID(),operator,action:"Задание на выдачу",entityType:"Документ",entityId:documentId,entityName:number,details:`Позиций: ${quantities.size} → ${recipient}`});
