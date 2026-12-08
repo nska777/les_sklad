@@ -1,4 +1,5 @@
 "use client";
+import { RenameMaterial } from "@/components/rename-material";
 
 import Link from "next/link";
 import { useCallback, useMemo, useState, useEffect } from "react";
@@ -192,7 +193,7 @@ export default function MaterialsPage() {
             const barcodeValue = product.barcode || product.sku;
             return <article key={product.id} className="grid gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(230px,1.1fr)_minmax(220px,280px)_140px_minmax(340px,1.8fr)] xl:items-start">
               <div className="min-w-0">
-                <div className="flex items-start gap-3"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Boxes size={20} /></div><div className="min-w-0"><div className="break-words font-bold">{product.name}</div><div className="mt-1 text-xs text-slate-500">RL-код</div><div className="mt-0.5 font-mono text-sm font-semibold text-slate-700">{product.sku}</div></div></div>
+                <div className="flex items-start gap-3"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Boxes size={20} /></div><div className="min-w-0"><div className="break-words font-bold">{product.name} <RenameMaterial id={product.id} name={product.name} refresh={load}/></div><div className="mt-1 text-xs text-slate-500">RL-код</div><div className="mt-0.5 font-mono text-sm font-semibold text-slate-700">{product.sku}</div></div></div>
                 {user?.role === "admin" && <Button size="sm" variant="outline" className="mt-3 mr-2" onClick={() => {setUnitTarget(product); setNewUnit(product.unit); setUnitConfirmed(false);}}>Единица: {product.unit}</Button>}
                 {user?.role === "admin" && <Button size="sm" variant="outline" className="mt-3 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => { setDeleteTarget(product); setDeleteConfirmation(""); }}><Trash2 size={15} /> Удалить материал</Button>}
               </div>

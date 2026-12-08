@@ -1,4 +1,5 @@
 "use client";
+import { RenameMaterial } from "@/components/rename-material";
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -133,7 +134,7 @@ export default function WarehouseFullUi() {
               const packages = p.packSize > 0 ? (stockByProduct.get(p.id) || 0) / p.packSize : 0;
               return <TableRow key={p.id}>
                 <TableCell><input type="checkbox" checked={selected.includes(p.id)} onChange={(e) => setSelected((cur) => e.target.checked ? [...new Set([...cur, p.id])] : cur.filter((id) => id !== p.id))}/></TableCell>
-                <TableCell><div className="font-bold">{p.name}</div><div className="text-xs text-slate-400">{p.category}{p.subcategory ? ` · ${p.subcategory}` : ""}{p.brand ? ` · ${p.brand}` : ""}</div></TableCell>
+                <TableCell><div className="font-bold">{p.name} <RenameMaterial id={p.id} name={p.name} department refresh={loadData}/></div><div className="text-xs text-slate-400">{p.category}{p.subcategory ? ` · ${p.subcategory}` : ""}{p.brand ? ` · ${p.brand}` : ""}</div></TableCell>
                 <TableCell className="text-xs"><div className="font-mono">{p.sku}</div><div className="text-slate-400">{p.oneCId || "без ID 1С"}</div></TableCell>
                 <TableCell className="text-xs">{p.packType || "—"}{p.packSize > 0 ? ` · ${fmt(p.packSize)} ${p.unit}` : ""}{packages > 0 ? <div className="font-semibold">≈ {fmt(packages)} уп.</div> : null}</TableCell>
                 <TableCell className="text-xs">{p.color || "—"}{p.ral ? <div className="font-mono">RAL {p.ral}</div> : null}</TableCell>
